@@ -1,5 +1,5 @@
 import React from "react";
-import { Info } from "@phosphor-icons/react";
+import { ArrowUpRight, Info } from "@phosphor-icons/react";
 import { Badge, Field, Icon, date, fmt, live } from "./shared.jsx";
 
 function bookingRestriction(offer, student, previous, now) {
@@ -42,6 +42,9 @@ export default function OpportunityDetail({
     (a) => a.opportunity === id && a.person === student?.id,
   );
   const current = previous.find(live);
+  const example =
+    data.integration?.identity === "DEMO" ? offer.demoCatalog : null;
+  const merchandise = example && offer.category === "merch";
   const now = Date.now();
   const restriction = bookingRestriction(offer, student, previous, now);
   const today = new Date(now).toLocaleDateString("sv-SE", {
@@ -52,7 +55,33 @@ export default function OpportunityDetail({
       <Icon category={offer.category} />
       <h2>{offer.title}</h2>
       <p>{offer.description}</p>
+      {example && (
+        <>
+          {example.outcome && <p>{example.outcome}</p>}
+          <p>
+            <strong>{merchandise ? "Как получить" : "Как записаться"}</strong>
+            <br />
+            {merchandise
+              ? "Укажите желаемый размер и подайте заявку. Оператор согласует с вами время и место выдачи."
+              : "Подайте заявку в Клуб. Оператор уточнит условия участия и согласует с вами дату начала курса."}
+          </p>
+          <a href={example.source} target="_blank" rel="noopener noreferrer">
+            {merchandise
+              ? "Посмотреть в магазине Политеха"
+              : "Программа на сайте Политеха"}{" "}
+            <ArrowUpRight size={17} aria-hidden="true" />
+          </a>
+        </>
+      )}
       <div className="summary-box">
+        {example && (
+          <p>
+            <strong>Баллы и места тестовые.</strong>{" "}
+            {merchandise
+              ? "Для покупки оформите заказ в магазине Политеха."
+              : "Для зачисления выберите «Записаться на курс» на сайте Политеха."}
+          </p>
+        )}
         <div className="split">
           <span>Стоимость</span>
           <strong>{fmt(offer.cost)} баллов</strong>
@@ -139,17 +168,33 @@ export default function OpportunityDetail({
               name="comment"
               rows="3"
               maxLength="3000"
-              placeholder="Например, укажите задачу для консультации"
+              placeholder={
+                merchandise
+                  ? "Например, когда удобно забрать вещь"
+                  : example
+                    ? "Например, какой навык хотите развить"
+                    : "Например, укажите задачу для консультации"
+              }
             />
           </Field>
           {offer.questionLabel && (
             <Field label={offer.questionLabel}>
-              <textarea
-                name="answer"
-                required={!!offer.questionRequired}
-                maxLength="3000"
-                rows="3"
-              />
+              {merchandise ? (
+                <input
+                  name="answer"
+                  required={!!offer.questionRequired}
+                  maxLength="40"
+                  pattern=".*\S.*"
+                  placeholder="Например, M"
+                />
+              ) : (
+                <textarea
+                  name="answer"
+                  required={!!offer.questionRequired}
+                  maxLength="3000"
+                  rows="3"
+                />
+              )}
             </Field>
           )}
           <button className="primary" disabled={busy}>

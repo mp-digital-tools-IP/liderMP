@@ -245,6 +245,95 @@
           }
         }
       }
+    },
+    "/admin/bitrix/check": {
+      "post": {
+        "summary": "Проверить поля и воронки Битрикс24 без чтения записей. Доступно администратору в серверном режиме.",
+        "responses": {
+          "200": {
+            "description": "Результат операции"
+          },
+          "400": {
+            "description": "Неверные поля"
+          },
+          "401": {
+            "description": "Нужен вход через ЛК"
+          },
+          "403": {
+            "description": "Недостаточно прав/scope"
+          },
+          "409": {
+            "description": "Конфликт статуса, версии, баланса или квоты"
+          }
+        }
+      }
+    },
+    "/admin/demo-data": {
+      "post": {
+        "summary": "Очистить или восстановить изолированную учебную базу. Только администратор демонстрации.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "action",
+                  "confirm",
+                  "version"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "clear",
+                      "restore"
+                    ]
+                  },
+                  "confirm": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Результат операции"
+          },
+          "400": {
+            "description": "Неверные поля"
+          },
+          "401": {
+            "description": "Нужен вход через ЛК"
+          },
+          "403": {
+            "description": "Недостаточно прав/scope"
+          },
+          "409": {
+            "description": "Конфликт статуса, версии, баланса или квоты"
+          }
+        }
+      }
     }
   },
   "components": {

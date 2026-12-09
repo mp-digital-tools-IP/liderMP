@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openStore } from "./store.mjs";
 import { createApp } from "./app.mjs";
+import { assertLiveDatabase } from "./bitrix.mjs";
+import { checkPortalConnection } from "./bitrix-admin.mjs";
 export { createApp };
 if (
   process.argv[1] &&
@@ -16,6 +18,7 @@ if (
   const db = openStore(
     process.env.DATABASE_PATH || resolve("data/club.sqlite"),
   );
+  if (mode === "production") assertLiveDatabase(db);
   const { server } = createApp({
     db,
     host,
@@ -25,6 +28,7 @@ if (
     audience: process.env.SSO_AUDIENCE,
     jwks: process.env.SSO_JWKS_URL,
     roleBindings: bindings,
+    inspectCrm: () => checkPortalConnection(process.env),
   });
   server.listen(Number(process.env.PORT) || 4174, host, () =>
     console.log(

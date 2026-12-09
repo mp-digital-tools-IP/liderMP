@@ -47,6 +47,9 @@ import Modals from "./Modals.jsx";
 import AdminPages from "./AdminPages.jsx";
 import Implementation from "./Implementation.jsx";
 import ClubHelp from "./ClubHelp.jsx";
+import { DB_KEY, readState, resetExample } from "../pages/storage.js";
+const isPages = import.meta.env?.MODE === "pages";
+const assetRoot = import.meta.env?.BASE_URL || "/";
 const NAV = {
   student: [
     ["overview", "Обзор"],
@@ -96,7 +99,7 @@ function UniversityBrand() {
       rel="noreferrer"
     >
       <img
-        src="/club-assets/moscow-polytech.png"
+        src={assetRoot + "club-assets/moscow-polytech.png"}
         alt="Московский Политех"
         width="184"
         height="49"
@@ -123,17 +126,20 @@ function Login({ onLogin, error, busy }) {
           </p>
           <img
             className="login-art"
-            src="/club-assets/club-portal.webp"
+            src={assetRoot + "club-assets/club-portal.webp"}
             alt=""
             width="2041"
             height="770"
           />
         </div>
         <section className="login-form" aria-labelledby="pilot-login-title">
-          <h2 id="pilot-login-title">Вход в пилот</h2>
+          <h2 id="pilot-login-title">
+            {isPages ? "Тестовый вход" : "Вход в пилот"}
+          </h2>
           <p>
-            Выберите роль. Кабинеты связаны между собой и используют
-            демонстрационные данные.
+            {isPages
+              ? "Выберите роль. Чтобы увидеть заявку с другой стороны, выйдите и смените роль в этой же вкладке."
+              : "Выберите роль. Кабинеты связаны между собой и используют демонстрационные данные."}
           </p>
           <div className="role-grid">
             {Object.entries(roles).map(([key, title]) => {
@@ -158,15 +164,30 @@ function Login({ onLogin, error, busy }) {
           <div className="login-note">
             <LockKey size={19} />
             <p>
-              В университетском личном кабинете доступ будет определяться вашей
-              единой учётной записью.
+              {isPages
+                ? "Изменения остаются в этой вкладке. Используйте только вымышленные данные."
+                : "В университетском личном кабинете доступ будет определяться вашей единой учётной записью."}
             </p>
           </div>
+          {isPages && (error || readState(DB_KEY)) && (
+            <button
+              type="button"
+              className="demo-reset"
+              disabled={busy}
+              onClick={resetExample}
+            >
+              Начать демонстрацию заново
+            </button>
+          )}
         </section>
       </main>
       <footer className="login-footer">
         <span>Московский политехнический университет</span>
-        <a href="/club-assets/credits.html" target="_blank" rel="noreferrer">
+        <a
+          href={assetRoot + "club-assets/credits.html"}
+          target="_blank"
+          rel="noreferrer"
+        >
           Об иллюстрации
         </a>
       </footer>
@@ -505,7 +526,9 @@ export function ClubApp({
             </span>
             <UniversityBrand />
             <div>
-              <span className="demo-label">Демонстрационные данные</span>
+              {data.integration.identity === "DEMO" && (
+                <span className="demo-label">Демонстрационные данные</span>
+              )}
               <button
                 aria-label="Обновить данные"
                 className="icon-button"
@@ -731,6 +754,16 @@ export function ClubApp({
                     Участники, заявки и вопросы, требующие решения.
                   </p>
                 </div>
+                {data.demo && (
+                  <button
+                    className="secondary"
+                    onClick={() => go("operations")}
+                  >
+                    {data.demo.empty
+                      ? "Восстановить тестовые данные"
+                      : "Управление тестовыми данными"}
+                  </button>
+                )}
               </div>
               <div className="stats-grid">
                 <Stat
@@ -941,6 +974,7 @@ export function ClubApp({
                 {role === "admin" && (
                   <button
                     className="primary"
+                    disabled={data.demo?.empty}
                     onClick={() => setModal({ type: "editor", o: null })}
                   >
                     <Plus size={18} /> Создать
@@ -1008,6 +1042,7 @@ export function ClubApp({
                 {role === "admin" && (
                   <button
                     className="primary"
+                    disabled={!person}
                     onClick={() => setModal({ type: "adjust" })}
                   >
                     Корректировка
@@ -1318,6 +1353,7 @@ export function ClubApp({
                   status,
                   setStatus,
                   notify,
+                  refresh,
                 }}
               />
             )}
@@ -1373,7 +1409,10 @@ export default function App() {
   const [authMode, setAuthMode] = useState(null);
   useEffect(() => {
     api("/auth/config")
-      .then((v) => setAuthMode(v.mode))
+      .then((v) => {
+        setAuthMode(v.mode);
+        if (v.hasSession !== false) return restore();
+      })
       .catch(() => setAuthMode("unavailable"));
   }, []);
   const [session, setSession] = useState(null),
@@ -1439,7 +1478,6 @@ export default function App() {
     } catch {}
   }
   useEffect(() => {
-    restore();
     return () => clearTimeout(timer.current);
   }, []);
   async function login(role) {

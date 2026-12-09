@@ -2,8 +2,13 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 import { openStore, balances } from "./store.mjs";
-import { pullInstructions, validateInbox } from "./bitrix-inbox.mjs";
+import {
+  inspectInboxFields,
+  pullInstructions,
+  validateInbox,
+} from "./bitrix-inbox.mjs";
 const error = (message, uncertain = false) =>
   Object.assign(new Error(message), { uncertain });
 export function bitrixTransport(webhook, fetcher = fetch) {
@@ -21,6 +26,7 @@ export function bitrixTransport(webhook, fetcher = fetch) {
     if (
       ![
         "crm.type.list",
+        "crm.category.list",
         "crm.item.list",
         "crm.item.add",
         "crm.item.update",
@@ -114,6 +120,11 @@ export function validateMapping(mapping) {
       throw Error("Use distinct entityTypeId values");
     ids.add(c.entityTypeId);
     if (
+      c.categoryId !== undefined &&
+      (!Number.isSafeInteger(c.categoryId) || c.categoryId < 1)
+    )
+      throw Error("Configure a positive categoryId for " + type);
+    if (
       c.useOriginalUfNames !== undefined &&
       typeof c.useOriginalUfNames !== "boolean"
     )
@@ -125,6 +136,12 @@ export function validateMapping(mapping) {
       !(type === "member" && c.externalKeyMode === "personId")
     )
       throw Error("Invalid external key mode");
+    if (
+      type === "member" &&
+      /^UF_CRM_\d+_STUDENT_ID$/.test(c.externalKeyField) &&
+      c.externalKeyMode !== "personId"
+    )
+      throw Error("Use personId for the existing CRM student identifier");
     if (!c.fields || typeof c.fields !== "object" || Array.isArray(c.fields))
       throw Error("Configure fields for " + type);
     const targets = new Set([c.externalKeyField]);
@@ -155,6 +172,100 @@ export function validateMapping(mapping) {
   }
   return mapping;
 }
+
+function crmId(value) {
+  if (typeof value === "string" && /^[1-9]\d*$/.test(value))
+    value = Number(value);
+  if (!Number.isSafeInteger(value) || value <= 0)
+    throw Error("Invalid CRM identifier");
+  return value;
+}
+
+export async function listBitrixCategories(entityTypeId, call) {
+  const result = await call("crm.category.list", { entityTypeId });
+  if (!Array.isArray(result?.categories))
+    throw Error("Invalid CRM category list");
+  return result.categories.map((row) => {
+    if (
+      row.entityTypeId !== undefined &&
+      crmId(row.entityTypeId) !== entityTypeId
+    )
+      throw Error("Category belongs to another CRM type");
+    return {
+      id: crmId(row.id),
+      name: String(row.name ?? ""),
+      isDefault: [true, "Y"].includes(row.isDefault),
+    };
+  });
+}
+
+// Read-only schema inspection. Never call item.add or item.update here.
+export async function inspectBitrixFields(mapping, call) {
+  validateMapping(mapping);
+  const checks = [];
+  for (const type of ["member", "application", "opportunity"]) {
+    const config = mapping[type];
+    const result = await call("crm.item.fields", {
+      entityTypeId: config.entityTypeId,
+      ...nameMode(config),
+    });
+    const fields = result?.fields;
+    if (!fields || typeof fields !== "object" || Array.isArray(fields))
+      throw Error("Invalid field schema: " + type);
+    const required = new Set([
+      "title",
+      config.externalKeyField,
+      ...(config.categoryId !== undefined ? ["categoryId"] : []),
+      ...Object.values(config.fields),
+    ]);
+    const missing = [...required].filter((k) => !Object.hasOwn(fields, k));
+    if (missing.length)
+      throw Error("Missing REST fields in " + type + ": " + missing.join(", "));
+    for (const name of required) {
+      const field = fields[name];
+      if (
+        field.isReadOnly === true ||
+        field.isReadOnly === "Y" ||
+        field.isMultiple === true ||
+        field.isMultiple === "Y"
+      )
+        throw Error("Mapped field must be writable and single-valued: " + name);
+      if (
+        name === config.externalKeyField &&
+        field.type &&
+        field.type !== "string"
+      )
+        throw Error("External key must have type string: " + name);
+      if (field.type === "enumeration") {
+        const source = Object.keys(config.fields).find(
+          (k) => config.fields[k] === name,
+        );
+        const values = config.valueMaps?.[source];
+        const ids = new Set(
+          (field.items || []).map((item) => String(item.ID ?? item.id)),
+        );
+        if (!values || Object.values(values).some((v) => !ids.has(String(v))))
+          throw Error("Configure published enumeration IDs for " + name);
+      }
+    }
+    if (config.categoryId !== undefined) {
+      const categories = await listBitrixCategories(config.entityTypeId, call);
+      if (!categories.some((item) => item.id === config.categoryId))
+        throw Error("Configured categoryId unavailable for " + type);
+    }
+    checks.push({
+      type,
+      entityTypeId: config.entityTypeId,
+      ...(config.categoryId !== undefined
+        ? { categoryId: config.categoryId }
+        : {}),
+      mappedFields: required.size,
+      status: "FIELDS_FOUND",
+    });
+  }
+  return checks;
+}
+
 export function projection(db, event) {
   if (event.type === "member") {
     const p = db.prepare("SELECT * FROM people WHERE id=?").get(event.entity);
@@ -211,6 +322,32 @@ export function projection(db, event) {
   }
   throw Error("Unsupported event type");
 }
+
+async function findCrmItem(config, externalKey, call, scoped) {
+  const { entityTypeId, externalKeyField, categoryId } = config;
+  const filter = { ["=" + externalKeyField]: externalKey };
+  const select = ["id", externalKeyField];
+  if (categoryId !== undefined) {
+    select.push("categoryId");
+    if (scoped) filter["=categoryId"] = categoryId;
+  }
+  const result = await call("crm.item.list", {
+    ...nameMode(config),
+    entityTypeId,
+    filter,
+    select,
+  });
+  if (!Array.isArray(result?.items)) throw Error("Invalid list response");
+  if (result.items.length > 1) throw Error("Duplicate external key in CRM");
+  if (result.items.length === 0) return null;
+  const row = result.items[0];
+  if (row?.[externalKeyField] !== externalKey)
+    throw Error("CRM returned a missing or mismatched external key");
+  if (categoryId !== undefined && crmId(row.categoryId) !== categoryId)
+    throw Error("CRM item belongs to a different category");
+  return crmId(row.id);
+}
+
 export async function syncOne(db, event, mapping, call) {
   const config = mapping[event.type];
   if (!config) throw Error("Entity mapping missing");
@@ -228,17 +365,28 @@ export async function syncOne(db, event, mapping, call) {
     fields[target] = valueMap ? valueMap[values[source]] : values[source];
   }
   if (!fields.title) fields.title = values.title;
-  const result = await call("crm.item.list", {
-    ...nameMode(config),
-    entityTypeId: config.entityTypeId,
-    filter: { ["=" + config.externalKeyField]: externalKey },
-    select: ["id", config.externalKeyField],
-  });
-  if (!Array.isArray(result?.items)) throw Error("Invalid list response");
-  if (result.items.length > 1) throw Error("Duplicate external key in CRM");
-  let remoteId;
-  if (result.items.length === 1) {
-    remoteId = result.items[0].id;
+  const localKey = event.type + ":" + event.entity;
+  const link = db
+    .prepare("SELECT remoteId FROM crm_links WHERE entity=?")
+    .get(localKey);
+  let remoteId = await findCrmItem(config, externalKey, call, true);
+  // The key must also be unique across funnels of the same smart process.
+  // A move to another category must never trigger a second add.
+  if (
+    config.categoryId !== undefined &&
+    (await findCrmItem(config, externalKey, call, false)) !== remoteId
+  )
+    throw Error("Inconsistent external key lookup across CRM categories");
+  if (link && crmId(link.remoteId) !== remoteId)
+    throw Error("CRM item no longer matches the existing link");
+  if (remoteId !== null) {
+    const conflict = db
+      .prepare(
+        "SELECT 1 FROM crm_links WHERE remoteId=? AND entity LIKE ? AND entity<>?",
+      )
+      .get(String(remoteId), event.type + ":%", localKey);
+    if (conflict)
+      throw Error("CRM item is already bound to another local record");
     await call("crm.item.update", {
       ...nameMode(config),
       entityTypeId: config.entityTypeId,
@@ -251,17 +399,21 @@ export async function syncOne(db, event, mapping, call) {
         "No CRM item found after uncertain add; manual review required",
         true,
       );
+    if (config.categoryId !== undefined) fields.categoryId = config.categoryId;
     const created = await call("crm.item.add", {
       ...nameMode(config),
       entityTypeId: config.entityTypeId,
       fields,
     });
-    remoteId = created?.item?.id;
-    if (!remoteId) throw error("No item id after add", true);
+    try {
+      remoteId = crmId(created?.item?.id);
+    } catch {
+      throw error("Invalid item id after add", true);
+    }
   }
   db.prepare(
     "INSERT INTO crm_links VALUES(?,?) ON CONFLICT(entity) DO UPDATE SET remoteId=excluded.remoteId",
-  ).run(event.type + ":" + event.entity, String(remoteId));
+  ).run(localKey, String(remoteId));
   db.prepare(
     "UPDATE outbox SET status='SENT',attempts=attempts+1,lastError=NULL,remoteId=? WHERE id=?",
   ).run(String(remoteId), event.id);
@@ -335,6 +487,24 @@ export async function flushOutbox(db, mapping, call, { limit = 20 } = {}) {
     );
   }
 }
+
+// Local simulations call flushOutbox with a test transport. Only the live
+// command may connect its real REST transport to a checked database.
+export function assertLiveDatabase(db) {
+  const marked = db
+    .prepare(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='club_demo_state' COLLATE NOCASE",
+    )
+    .get();
+  if (
+    marked ||
+    db
+      .prepare("SELECT 1 FROM people WHERE id=? AND name=?")
+      .get("student-1", "Александра Демонстрационная")
+  )
+    throw Error("Refusing to send a demo database to Bitrix24");
+}
+
 if (
   process.argv[1] &&
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
@@ -344,12 +514,18 @@ if (
     process.exitCode = 2;
   } else {
     try {
-      const mapping = JSON.parse(
-        readFileSync(process.env.BITRIX_MAPPING_FILE, "utf8"),
+      const mapping = validateMapping(
+        JSON.parse(readFileSync(process.env.BITRIX_MAPPING_FILE, "utf8")),
       );
       const path = process.env.DATABASE_PATH;
       if (!path || !existsSync(path))
         throw Error("Set an existing DATABASE_PATH");
+      const candidate = new DatabaseSync(path, { readOnly: true });
+      try {
+        assertLiveDatabase(candidate);
+      } finally {
+        candidate.close();
+      }
       const call = bitrixTransport(process.env.BITRIX_WEBHOOK_URL);
       let inbox = null,
         bindings = {};
@@ -369,9 +545,12 @@ if (
           readFileSync(process.env.ROLE_BINDINGS_FILE, "utf8"),
         );
       }
+      await inspectBitrixFields(mapping, call);
+      if (inbox) await inspectInboxFields(inbox, call);
       const db = openStore(path);
       let result;
       try {
+        assertLiveDatabase(db);
         result = await flushOutbox(db, mapping, call);
         if (inbox)
           result.inbox = await pullInstructions(db, inbox, bindings, call);

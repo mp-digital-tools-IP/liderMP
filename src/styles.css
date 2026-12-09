@@ -541,6 +541,49 @@ textarea {
 .panel > h3:not(:first-child) {
   margin-top: 12px;
 }
+.admin-demo,
+.admin-crm,
+.club-roster {
+  margin: 0 0 18px;
+  overflow-wrap: anywhere;
+}
+.admin-crm details,
+.admin-demo [role="group"],
+.crm-result,
+.admin-crm li + li,
+.crm-result p,
+.crm-result label {
+  margin-top: 14px;
+}
+.admin-crm summary,
+.club-roster summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.admin-crm ol {
+  margin: 12px 0 16px;
+  padding-left: 1.3rem;
+}
+.club-roster[open] summary {
+  margin-bottom: 14px;
+}
+.crm-result label {
+  display: grid;
+  max-width: 430px;
+  gap: 6px;
+}
+.crm-result select {
+  min-width: 0;
+  max-width: 100%;
+}
+.admin-demo .danger {
+  background: #972b39;
+}
+.admin-crm button,
+.admin-demo button {
+  max-width: 100%;
+  white-space: normal;
+}
 .panel > .secondary {
   margin-top: 16px;
 }
@@ -1366,6 +1409,18 @@ summary {
 }
 .login-note p {
   font-size: 0.82rem;
+}
+.login-form .demo-reset {
+  padding: 8px 0;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.login-form .demo-reset:hover {
+  color: var(--ink);
 }
 .login-footer {
   padding-block: 16px;

@@ -5,7 +5,7 @@
 1. В GitLab создайте проект через **New project/repository → Import project → Repository by URL**.
 2. В поле **Git repository URL** вставьте `https://github.com/mp-digital-tools-IP/liderMP.git`. Для чтения открытого репозитория достаточно его адреса.
 3. Выберите группу, имя проекта и требуемый уровень доступа. Для университетского стенда рекомендован режим **Private**. Запустите импорт.
-4. В проекте проверьте наличие ветки `main`, тега `v0.2.0-rc2-public` и файла `.gitlab-ci.yml` в корне.
+4. В проекте проверьте наличие ветки `main`, тега `v0.2.0-rc3-public` и файла `.gitlab-ci.yml` в корне.
 
 Доступность импорта по адресу зависит от настроек сервера. [Документация GitLab](https://docs.gitlab.com/user/import/third_party_systems/repo_by_url/)
 
@@ -17,7 +17,7 @@
 git clone https://github.com/mp-digital-tools-IP/liderMP.git
 cd liderMP
 git remote add gitlab git@gitlab.example.edu:GROUP/liderMP.git
-git push --atomic gitlab main refs/tags/v0.2.0-rc2-public
+git push --atomic gitlab main refs/tags/v0.2.0-rc3-public
 ```
 
 Если у проекта уже есть история, согласуйте с владельцем целевую ветку и объедините изменения через merge request.

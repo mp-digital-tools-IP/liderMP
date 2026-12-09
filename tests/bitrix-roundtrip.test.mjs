@@ -88,7 +88,7 @@ test("существующая карточка связывается по UF_C
       assert.equal(p.useOriginalUfNames, "Y");
       if (method === "crm.item.list") {
         assert.deepEqual(p.filter, { "=UF_CRM_12_STUDENT_ID": "student-1" });
-        return { items: [{ id: 51 }] };
+        return { items: [{ id: 51, UF_CRM_12_STUDENT_ID: "student-1" }] };
       }
       assert.equal(method, "crm.item.update");
       assert.equal(p.id, 51);
@@ -209,7 +209,7 @@ test("после неопределённого создания новая ве
       throw Error("Temporary unavailable");
     }
     return method === "crm.item.list"
-      ? { items: [{ id: 51 }] }
+      ? { items: [{ id: 51, UF_CRM_12_STUDENT_ID: "student-1" }] }
       : { item: { id: 51 } };
   };
   await flushOutbox(db, mappings, call);
@@ -238,6 +238,8 @@ test("схема участников читается отдельно от Е�
         types: [{ title: "Участники клуба", id: 12, entityTypeId: 101 }],
       };
     assert.equal(p.entityTypeId, 101);
+    if (m === "crm.category.list")
+      return { categories: [{ id: 7, name: "Проверка", isDefault: "Y" }] };
     return {
       fields: {
         UF_CRM_12_STUDENT_ID: { type: "string" },
@@ -247,7 +249,19 @@ test("схема участников читается отдельно от Е�
   });
   assert.equal(result.entityTypeId, 101);
   assert.equal(result.mutations, 0);
-  assert.deepEqual(calls, ["crm.type.list", "crm.item.fields"]);
+  assert.deepEqual(calls, [
+    "crm.type.list",
+    "crm.item.fields",
+    "crm.category.list",
+  ]);
+  assert.equal(result.keyReady, true);
+  assert.equal(result.expectedFields.length, 24);
+  assert.deepEqual(result.foundFields, ["UF_CRM_12_STUDENT_ID"]);
+  assert.equal(result.missingFields.length, 23);
+  assert.ok(result.missingFields.includes("UF_CRM_12_STUDY_GROUP"));
+  assert.deepEqual(result.categories, [
+    { id: 7, name: "Проверка", isDefault: true },
+  ]);
   const fields = {
     title: {},
     UF_CRM_12_STUDENT_ID: { type: "string" },

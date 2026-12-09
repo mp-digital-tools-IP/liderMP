@@ -411,7 +411,9 @@ test("06 · Реестры и приглашения, назначения на�
   const { pageFor } = await pilot(t);
   const admin = await pageFor("admin");
   await tab(admin, "Кандидаты");
-  const rows = admin.locator("tbody tr");
+  const rows = admin
+    .getByRole("table", { name: "Реестр студентов" })
+    .locator("tbody tr");
   assert.equal(await rows.count(), 6);
   await admin.getByLabel("Статус", { exact: true }).selectOption("DECLINED");
   await admin

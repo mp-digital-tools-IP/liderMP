@@ -90,14 +90,14 @@ export function Empty({
     </div>
   );
 }
-export function Table({ heads, children }) {
+export function Table({ heads, children, label }) {
   return (
     <div
       className="table-wrap"
       tabIndex="0"
       aria-label="Прокручиваемая таблица"
     >
-      <table>
+      <table aria-label={label}>
         <thead>
           <tr>
             {heads.map((h, i) => (

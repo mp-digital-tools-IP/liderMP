@@ -1,7 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
-import { randomUUID, createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import {
+  createDatabase,
+  randomUUID,
+  commandFingerprint,
+  bitrixConfigured,
+} from "./platform.mjs";
 export const CATEGORIES = {
   development: { title: "Карта развития", limit: 20000 },
   dpo: { title: "Дополнительное образование", limit: 30000 },
@@ -55,9 +57,7 @@ export const fail = (status, message) => {
   throw Object.assign(new Error(message), { status });
 };
 export function openStore(filename = ":memory:") {
-  if (filename !== ":memory:")
-    mkdirSync(dirname(filename), { recursive: true });
-  const db = new DatabaseSync(filename);
+  const db = createDatabase(filename);
   db.exec(`PRAGMA foreign_keys=ON;PRAGMA journal_mode=WAL;PRAGMA busy_timeout=5000;
  CREATE TABLE IF NOT EXISTS staff(id TEXT PRIMARY KEY,name TEXT NOT NULL,role TEXT NOT NULL,scope TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS people(id TEXT PRIMARY KEY,name TEXT NOT NULL,faculty TEXT NOT NULL,grp TEXT,math INTEGER,physics INTEGER,informatics INTEGER,olympiad INTEGER DEFAULT 0,verified INTEGER DEFAULT 0,status TEXT NOT NULL,mentor TEXT,policy TEXT);
@@ -128,9 +128,7 @@ export function enqueue(db, type, entity, payload) {
 export function command(db, u, key, payload, fn) {
   if (typeof key !== "string" || key.length < 8 || key.length > 120)
     fail(400, "Нужен корректный Idempotency-Key");
-  const hash = createHash("sha256")
-    .update(JSON.stringify(payload))
-    .digest("hex");
+  const hash = commandFingerprint(payload);
   db.exec("BEGIN IMMEDIATE");
   try {
     const old = db
@@ -439,6 +437,14 @@ export function mutate(db, u, action, b, policyId = POLICY) {
       if (memberCount >= config.perMemberLimit)
         fail(409, "Достигнут лимит заявок участника");
       const answer = typeof b.answer === "string" ? b.answer.trim() : "";
+      if (
+        config.demoCatalog &&
+        o.category === "merch" &&
+        config.questionRequired &&
+        config.questionLabel === "Желаемый размер" &&
+        (!answer || answer.length > 40)
+      )
+        fail(400, "Укажите желаемый размер (до 40 знаков)");
       if (answer.length > 3000 || (config.questionRequired && !answer))
         fail(400, "Заполните дополнительный вопрос");
       if (b.version !== o.version)
@@ -902,6 +908,10 @@ export function mutate(db, u, action, b, policyId = POLICY) {
         .get(oid).n;
       if (quota < live) fail(409, "Квота меньше числа действующих заявок");
       const config = validateOpportunityConfig(b);
+      if (old && old.title === b.title && old.category === category) {
+        const original = opportunityConfig(db, oid);
+        if (original.demoCatalog) config.demoCatalog = original.demoCatalog;
+      }
       const values = [
         oid,
         (old?.version || 0) + 1,
@@ -1225,7 +1235,7 @@ export function snapshot(db, u, { mode = "demo", policyReference = "" } = {}) {
         : [],
     integration: {
       bitrix:
-        process.env.BITRIX_WEBHOOK_URL && process.env.BITRIX_MAPPING_FILE
+        mode === "production" && bitrixConfigured()
           ? "CONFIGURED"
           : "NOT_CONNECTED",
       identity: mode === "production" ? "JWT_CONFIGURED" : "DEMO",

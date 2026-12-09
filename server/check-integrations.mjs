@@ -1,68 +1,46 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bitrixTransport, validateMapping, nameMode } from "./bitrix.mjs";
-import { createApp } from "./index.mjs";
+import {
+  bitrixTransport,
+  inspectBitrixFields,
+  listBitrixCategories,
+  validateMapping,
+} from "./bitrix.mjs";
+import { createApp } from "./app.mjs";
 import { openStore } from "./store.mjs";
 import { validateInbox, inspectInboxFields } from "./bitrix-inbox.mjs";
 
-// Read-only schema inspection. Never call item.add or item.update here.
-export async function inspectBitrixFields(mapping, call) {
-  validateMapping(mapping);
-  const checks = [];
-  for (const type of ["member", "application", "opportunity"]) {
-    const config = mapping[type];
-    const result = await call("crm.item.fields", {
-      entityTypeId: config.entityTypeId,
-      ...nameMode(config),
-    });
-    const fields = result?.fields;
-    if (!fields || typeof fields !== "object" || Array.isArray(fields))
-      throw Error("Invalid field schema: " + type);
-    const required = new Set([
-      "title",
-      config.externalKeyField,
-      ...Object.values(config.fields),
-    ]);
-    const missing = [...required].filter((k) => !Object.hasOwn(fields, k));
-    if (missing.length)
-      throw Error("Missing REST fields in " + type + ": " + missing.join(", "));
-    for (const name of required) {
-      const field = fields[name];
-      if (
-        field.isReadOnly === true ||
-        field.isReadOnly === "Y" ||
-        field.isMultiple === true ||
-        field.isMultiple === "Y"
-      )
-        throw Error("Mapped field must be writable and single-valued: " + name);
-      if (
-        name === config.externalKeyField &&
-        field.type &&
-        field.type !== "string"
-      )
-        throw Error("External key must have type string: " + name);
-      if (field.type === "enumeration") {
-        const source = Object.keys(config.fields).find(
-          (k) => config.fields[k] === name,
-        );
-        const values = config.valueMaps?.[source];
-        const ids = new Set(
-          (field.items || []).map((item) => String(item.ID ?? item.id)),
-        );
-        if (!values || Object.values(values).some((v) => !ids.has(String(v))))
-          throw Error("Configure published enumeration IDs for " + name);
-      }
-    }
-    checks.push({
-      type,
-      entityTypeId: config.entityTypeId,
-      mappedFields: required.size,
-      status: "FIELDS_FOUND",
-    });
-  }
-  return checks;
-}
+export { inspectBitrixFields };
+
+// Field suffixes from the saved club setup. The SPA's internal ID and
+// entityTypeId are two different Bitrix identifiers.
+const memberFieldSuffixes = [
+  "STUDENT_ID",
+  "EMAIL",
+  "EUS_LOGIN",
+  "PHONE",
+  "FACULTY",
+  "EDU_PROGRAM",
+  "STUDY_GROUP",
+  "COURSE",
+  "ADMISSION_YEAR",
+  "EDU_BASIS",
+  "EDU_FORM",
+  "MATH_SCORE",
+  "IT_SCORE",
+  "PHYSICS_SCORE",
+  "OLYMPIAD",
+  "OLYMPIAD_NAME",
+  "MEMBERSHIP_BASIS",
+  "VIP_CARD",
+  "VIP_CARD_NUMBER",
+  "DORM_DISCOUNT",
+  "MEMBERSHIP_DATE",
+  "DATA_SOURCE",
+  "SYNC_DATE",
+  "ADMIN_COMMENT",
+];
 
 export async function inspectMemberSchema(call) {
   const title = "Участники клуба";
@@ -78,25 +56,52 @@ export async function inspectMemberSchema(call) {
     entityTypeId,
     useOriginalUfNames: "Y",
   });
-  if (!response?.fields || typeof response.fields !== "object")
+  if (
+    !response?.fields ||
+    typeof response.fields !== "object" ||
+    Array.isArray(response.fields)
+  )
     throw Error("Invalid member schema");
+  const internalId = Number(candidates[0].id);
+  const knownKey = Object.keys(response.fields).find((key) =>
+    /^UF_CRM_\d+_STUDENT_ID$/.test(key),
+  );
+  const prefix =
+    Number.isSafeInteger(internalId) && internalId > 0
+      ? "UF_CRM_" + internalId + "_"
+      : knownKey?.slice(0, -"STUDENT_ID".length) || "UF_CRM_12_";
+  const expectedFields = memberFieldSuffixes.map((suffix) => prefix + suffix);
   const fields = Object.entries(response.fields)
-    .filter(([name]) => name.startsWith("UF_CRM_12_"))
+    .filter(([name]) => name.startsWith(prefix))
     .map(([name, meta]) => ({
       name,
       type: meta.type,
       multiple: meta.isMultiple,
       readOnly: meta.isReadOnly,
     }));
-  const key = fields.find((f) => f.name === "UF_CRM_12_STUDENT_ID");
-  if (
-    !key ||
-    key.type !== "string" ||
-    [true, "Y"].includes(key.multiple) ||
-    [true, "Y"].includes(key.readOnly)
-  )
-    throw Error("Expected writable single string UF_CRM_12_STUDENT_ID");
-  return { status: "MEMBER_SCHEMA_READ", entityTypeId, fields, mutations: 0 };
+  const key = fields.find((field) => field.name === prefix + "STUDENT_ID");
+  const keyReady =
+    key?.type === "string" &&
+    ![true, "Y"].includes(key.multiple) &&
+    ![true, "Y"].includes(key.readOnly);
+  const foundFields = expectedFields.filter((name) =>
+    Object.hasOwn(response.fields, name),
+  );
+  const missingFields = expectedFields.filter(
+    (name) => !Object.hasOwn(response.fields, name),
+  );
+  const categories = await listBitrixCategories(entityTypeId, call);
+  return {
+    status: "MEMBER_SCHEMA_READ",
+    entityTypeId,
+    categories,
+    fields,
+    expectedFields,
+    foundFields,
+    missingFields,
+    keyReady,
+    mutations: 0,
+  };
 }
 
 export function inspectIdentityConfig(env, bindings) {
@@ -130,13 +135,11 @@ if (
     if (process.argv.includes("--member-schema")) {
       if (!env.BITRIX_WEBHOOK_URL)
         throw Error("Set BITRIX_WEBHOOK_URL for read-only schema inspection");
-      console.log(
-        JSON.stringify(
-          await inspectMemberSchema(bitrixTransport(env.BITRIX_WEBHOOK_URL)),
-          null,
-          2,
-        ),
+      const report = await inspectMemberSchema(
+        bitrixTransport(env.BITRIX_WEBHOOK_URL),
       );
+      console.log(JSON.stringify(report, null, 2));
+      if (!report.keyReady) process.exitCode = 2;
     } else {
       if (
         !env.ROLE_BINDINGS_FILE ||

@@ -29,11 +29,11 @@ test("Bitrix upsert finds existing item; retries do not add a duplicate", async 
   let adds = 0,
     updates = 0;
   let item = null;
-  const call = async (method) => {
+  const call = async (method, params) => {
     if (method === "crm.item.list") return { items: item ? [item] : [] };
     if (method === "crm.item.add") {
       adds++;
-      item = { id: 123 };
+      item = { id: 123, ...params.fields };
       return { item };
     }
     updates++;
@@ -92,7 +92,9 @@ test("new changes during sync stay pending instead of being lost", async () => {
           mutate(db, u, "apply", { opportunity: "career", version: 1 }),
         );
       }
-      return { items: [{ id: 123 }] };
+      return {
+        items: [{ id: 123, ufCrmExternalKey: "club:member:student-1" }],
+      };
     }
     return { item: { id: 123 } };
   };

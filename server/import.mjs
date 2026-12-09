@@ -89,6 +89,14 @@ export function inspectRegistry(input) {
   };
 }
 export function importRegistry(db, input, { apply = false } = {}) {
+  if (
+    db
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='club_demo_state'",
+      )
+      .get()
+  )
+    throw Error("Registry import is disabled for demo databases");
   const preview = inspectRegistry(input);
   if (!apply)
     return {

@@ -8,6 +8,11 @@ data/
 .env
 .env.*
 !.env.example
+club.env
+bitrix-mapping.json
+bitrix-mapping.draft.json
+bitrix-inbox.json
+role-bindings.json
 *secret*
 *credentials*
 *.sqlite

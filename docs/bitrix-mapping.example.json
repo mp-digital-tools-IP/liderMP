@@ -1,19 +1,43 @@
 {
-  "_note": "Шаблон. Заполните реальные entityTypeId, коды и значения на стенде. 12 в имени поля участника обозначает внутренний тип, его нельзя подставлять в entityTypeId. Участник связывается по master personId, уже существующая карточка обновляется. После сверки можно расширить fields, см. docs/bitrix-handoff.md.",
+  "_note": "Шаблон для закрытого стенда. Укажите entityTypeId каждого процесса и categoryId подтверждённой воронки участников. Команда --member-schema читает доступные воронки и поля. Префикс исходного поля отличается от entityTypeId. Участник связывается по personId. Сверьте коды остальных процессов. Подключайте стадию и списки только после проверки их значений и явного сопоставления через valueMaps.",
   "member": {
-    "entityTypeId": 0, "useOriginalUfNames": true,
-    "externalKeyMode": "personId", "externalKeyField": "UF_CRM_12_STUDENT_ID",
-    "fields": {"title": "title", "group": "UF_CRM_12_STUDY_GROUP", "status":"UF_CRM_12_PORTAL_STATUS"}
+    "entityTypeId": 0,
+    "categoryId": 0,
+    "useOriginalUfNames": true,
+    "externalKeyMode": "personId",
+    "externalKeyField": "UF_CRM_12_STUDENT_ID",
+    "fields": { "title": "title", "group": "UF_CRM_12_STUDY_GROUP" }
   },
   "application": {
-    "entityTypeId": 0, "useOriginalUfNames": true, "externalKeyField": "UF_CRM_XX_EXTERNAL_KEY",
-    "fields": {"title":"title", "personId":"UF_CRM_XX_PERSON_ID", "opportunityId":"UF_CRM_XX_OPPORTUNITY_ID",
-      "version":"UF_CRM_XX_VERSION", "category":"UF_CRM_XX_CATEGORY", "cost":"UF_CRM_XX_POINTS",
-      "status":"UF_CRM_XX_STATUS", "slot":"UF_CRM_XX_SLOT", "changeKind":"UF_CRM_XX_CHANGE_KIND","changeStatus":"UF_CRM_XX_CHANGE_STATUS"}
+    "entityTypeId": 0,
+    "useOriginalUfNames": true,
+    "externalKeyField": "UF_CRM_XX_EXTERNAL_KEY",
+    "fields": {
+      "title": "title",
+      "personId": "UF_CRM_XX_PERSON_ID",
+      "opportunityId": "UF_CRM_XX_OPPORTUNITY_ID",
+      "version": "UF_CRM_XX_VERSION",
+      "category": "UF_CRM_XX_CATEGORY",
+      "cost": "UF_CRM_XX_POINTS",
+      "status": "UF_CRM_XX_STATUS",
+      "slot": "UF_CRM_XX_SLOT",
+      "changeKind": "UF_CRM_XX_CHANGE_KIND",
+      "changeStatus": "UF_CRM_XX_CHANGE_STATUS"
+    }
   },
   "opportunity": {
-    "entityTypeId": 0, "useOriginalUfNames": true, "externalKeyField":"UF_CRM_XX_EXTERNAL_KEY",
-    "fields":{"title":"title", "category":"UF_CRM_XX_CATEGORY", "cost":"UF_CRM_XX_POINTS","quota":"UF_CRM_XX_QUOTA",
-      "version":"UF_CRM_XX_VERSION","status":"UF_CRM_XX_STATUS","owner":"UF_CRM_XX_OWNER","description":"UF_CRM_XX_DESCRIPTION"}
+    "entityTypeId": 0,
+    "useOriginalUfNames": true,
+    "externalKeyField": "UF_CRM_XX_EXTERNAL_KEY",
+    "fields": {
+      "title": "title",
+      "category": "UF_CRM_XX_CATEGORY",
+      "cost": "UF_CRM_XX_POINTS",
+      "quota": "UF_CRM_XX_QUOTA",
+      "version": "UF_CRM_XX_VERSION",
+      "status": "UF_CRM_XX_STATUS",
+      "owner": "UF_CRM_XX_OWNER",
+      "description": "UF_CRM_XX_DESCRIPTION"
+    }
   }
 }

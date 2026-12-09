@@ -1,4 +1,5 @@
 import { authorizedFetch } from "./session.js";
+import { DemoControls, BitrixPanel, MentorRoster } from "./AdminTools.jsx";
 import React, { useEffect, useState } from "react";
 import {
   Plus,
@@ -37,6 +38,7 @@ export default function AdminPages({
   status,
   setStatus,
   notify,
+  refresh,
 }) {
   const [ops, setOps] = useState(null);
   async function load() {
@@ -71,6 +73,7 @@ export default function AdminPages({
     <>
       {(tab === "candidates" || tab === "members") && (
         <>
+          {membersView && <MentorRoster data={data} />}
           <div className="section-title">
             <div>
               <h2>
@@ -155,6 +158,7 @@ export default function AdminPages({
             </div>
           )}
           <Table
+            label="Реестр студентов"
             heads={[
               ...(tab === "candidates" ? ["Выбор"] : []),
               "Студент",
@@ -206,7 +210,11 @@ export default function AdminPages({
                 <td>
                   <Badge value={p.status} />
                 </td>
-                <td>{p.mentor || "Не назначен"}</td>
+                <td>
+                  {data.staff.find((m) => m.id === p.mentor)?.name ||
+                    p.mentor ||
+                    "Не назначен"}
+                </td>
                 <td>
                   <button
                     className="text-button"
@@ -227,6 +235,7 @@ export default function AdminPages({
             <h2>Журнал баллов</h2>
             <button
               className="primary"
+              disabled={!person}
               onClick={() => setModal({ type: "adjust" })}
             >
               <Plus size={18} /> Корректировка
@@ -327,7 +336,7 @@ export default function AdminPages({
             </div>
             <button
               className="primary"
-              disabled={busy}
+              disabled={busy || data.demo?.empty}
               onClick={async () => {
                 const r = await act("reconcile", {}, "Сверка завершена");
                 if (r)
@@ -343,7 +352,7 @@ export default function AdminPages({
             <Stat
               icon={ShieldCheck}
               label="Bitrix24"
-              value={ops?.integrations.bitrix ? "Настроен" : "Не подключён"}
+              value={ops?.integrations.bitrix ? "Задан" : "Не подключён"}
               caption="Серверный адаптер"
               onClick={() => setModal({ type: "integration" })}
             />
@@ -372,6 +381,8 @@ export default function AdminPages({
               caption="Результат сверки"
             />
           </div>
+          {data.demo && <DemoControls {...{ data, refresh, notify }} />}
+          <BitrixPanel data={data} configured={ops?.integrations.bitrix} />
           <section className="panel">
             <h3>Аномалии</h3>
             {ops?.anomalies.length ? (

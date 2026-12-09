@@ -33,6 +33,7 @@ build:
     - pnpm build:module
     - pnpm build:compat
     - pnpm build:demo
+    - pnpm build:pages
     - node scripts/check-portable.mjs
   artifacts:
     expire_in: 14 days
@@ -41,6 +42,7 @@ build:
       - dist/module/
       - dist/compat17/
       - dist/demo/
+      - dist/pages/
 
 browser-acceptance:
   stage: acceptance
@@ -53,6 +55,7 @@ browser-acceptance:
     - pnpm exec playwright install --with-deps chromium
     - mkdir -p qa/ci
     - node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./e2e/gitlab-junit.mjs --test-reporter-destination=qa/ci/browser.xml e2e/*.test.mjs
+    - node pages/acceptance.mjs
   artifacts:
     when: always
     expire_in: 14 days

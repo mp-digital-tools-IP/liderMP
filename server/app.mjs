@@ -4,54 +4,26 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve, extname, sep } from "node:path";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import writeXlsxFile from "write-excel-file/node";
+import { openStore, seed, snapshot, mutate, command, fail } from "./store.mjs";
+import { demoAccount } from "./demo-data.mjs";
 import {
-  openStore,
-  seed,
-  snapshot,
-  mutate,
-  command,
-  audit,
-  fail,
-} from "./store.mjs";
-const DEMO_USERS = {
-  student: {
-    id: "student-1",
-    name: "Александра Демонстрационная",
-    role: "student",
-    scope: [],
-  },
-  mentor: {
-    id: "mentor-1",
-    name: "Елена Примерова",
-    role: "mentor",
-    scope: [],
-  },
-  operator: {
-    id: "operator-1",
-    name: "Оператор карьерного центра",
-    role: "operator",
-    scope: ["career"],
-  },
-  admin: {
-    id: "admin-1",
-    name: "Администратор Клуба",
-    role: "admin",
-    scope: [],
-  },
-};
+  prepareDemo,
+  changeDemo,
+  isDemoDatabase,
+  demoStatus,
+} from "./demo-state.mjs";
+import { operations, makeReport } from "./reports.mjs";
+import { bitrixConfigured } from "./platform.mjs";
 const same = (a, b) =>
   typeof a === "string" &&
   typeof b === "string" &&
   Buffer.byteLength(a) === Buffer.byteLength(b) &&
   timingSafeEqual(Buffer.from(a), Buffer.from(b));
-function safeCell(v) {
-  const s = String(v ?? "");
-  if (typeof v === "number") return Number.isFinite(v) ? s : "";
-  return /^[\s]*[=+\-@]|^[\t\r\n]/.test(s) ? "'" + s : s;
-}
 export function createApp({
   db = openStore(),
   mode = "demo",
+  managedDemo = false,
+  inspectCrm = null,
   origin = "http://127.0.0.1:4173",
   host = "127.0.0.1",
   issuer,
@@ -81,8 +53,14 @@ export function createApp({
     (!jwks.startsWith("https://") || !issuer.startsWith("https://"))
   )
     throw Error("Production identity endpoints must use HTTPS");
-  if (mode === "demo") seed(db);
-  else
+  if (mode === "production" && (managedDemo || isDemoDatabase(db)))
+    throw Error("Production cannot use a demo database");
+  if (mode === "demo") {
+    if (managedDemo) prepareDemo(db);
+    else if (isDemoDatabase(db))
+      throw Error("Open this database through the dedicated demo server");
+    else seed(db);
+  } else
     for (const [sub, binding] of Object.entries(roleBindings)) {
       if (
         !["mentor", "operator", "admin", "student"].includes(binding.role) ||
@@ -122,13 +100,16 @@ export function createApp({
     if (++count % 500 === 0)
       for (const [k, v] of rates) if (n - v.since > 60000) rates.delete(k);
   }
+  function demoCookie(req) {
+    return (req.headers.cookie || "")
+      .split(";")
+      .map((x) => x.trim())
+      .find((x) => x.startsWith("club_session="))
+      ?.slice(13);
+  }
   async function auth(req) {
     if (mode === "demo") {
-      const cookie = (req.headers.cookie || "")
-        .split(";")
-        .map((x) => x.trim())
-        .find((x) => x.startsWith("club_session="))
-        ?.slice(13);
+      const cookie = demoCookie(req);
       const session = sessions.get(cookie);
       if (!session || session.expires < Date.now()) {
         sessions.delete(cookie);
@@ -224,6 +205,10 @@ export function createApp({
       if (path === "/api/auth/config")
         return send(res, 200, {
           mode,
+          hasSession:
+            mode === "demo"
+              ? (sessions.get(demoCookie(req))?.expires || 0) > Date.now()
+              : undefined,
           loginUrl:
             mode === "production" ? process.env.SSO_LOGIN_URL || null : null,
         });
@@ -237,11 +222,13 @@ export function createApp({
         if (mode !== "demo") fail(404, "Маршрут недоступен");
         rate(req, "login:" + req.socket.remoteAddress);
         const b = await body(req);
-        const user =
-          typeof b?.role === "string" && Object.hasOwn(DEMO_USERS, b.role)
-            ? DEMO_USERS[b.role]
-            : null;
+        const user = demoAccount(b?.role, managedDemo);
         if (!user) fail(400, "Неизвестная роль");
+        if (managedDemo && demoStatus(db).empty && user.role !== "admin")
+          fail(
+            409,
+            "Учебные данные удалены. Войдите администратором и восстановите примеры в разделе «Контроль».",
+          );
         for (const [k, s] of sessions)
           if (s.expires < Date.now()) sessions.delete(k);
         if (sessions.size > 1000) fail(429, "Слишком много сессий");
@@ -270,11 +257,7 @@ export function createApp({
         if (path === "/api/session" && req.method === "GET")
           return send(res, 200, { user: u, csrf: session.csrf, mode });
         if (path === "/api/logout" && req.method === "POST") {
-          const cookie = (req.headers.cookie || "")
-            .split(";")
-            .map((x) => x.trim())
-            .find((x) => x.startsWith("club_session="))
-            ?.slice(13);
+          const cookie = demoCookie(req);
           sessions.delete(cookie);
           return send(
             res,
@@ -286,179 +269,57 @@ export function createApp({
             },
           );
         }
-        if (path === "/api/snapshot" && req.method === "GET")
-          return send(res, 200, snapshot(db, u, { mode, policyReference }));
+        if (path === "/api/snapshot" && req.method === "GET") {
+          const view = snapshot(db, u, { mode, policyReference });
+          if (managedDemo && u.role === "admin") view.demo = demoStatus(db);
+          return send(res, 200, view);
+        }
+        if (path === "/api/admin/demo-data" && req.method === "POST") {
+          if (mode !== "demo" || !managedDemo) fail(404, "Маршрут недоступен");
+          const result = changeDemo(db, u, await body(req));
+          for (const [k, v] of sessions) if (v !== session) sessions.delete(k);
+          return send(res, 200, result);
+        }
+        if (path === "/api/admin/bitrix/check" && req.method === "POST") {
+          if (u.role !== "admin") fail(403, "Требуются права администратора");
+          if (mode !== "production" || !inspectCrm)
+            fail(403, "Доступно только на сервере университета");
+          return send(res, 200, await inspectCrm());
+        }
         if (path === "/api/admin/operations" && req.method === "GET") {
           if (u.role !== "admin") fail(403, "Нет доступа");
-          return send(res, 200, {
-            audit: db
-              .prepare("SELECT * FROM audit ORDER BY rowid DESC LIMIT 100")
-              .all(),
-            anomalies: db
-              .prepare("SELECT * FROM anomalies ORDER BY rowid DESC")
-              .all(),
-            outbox: db
-              .prepare(
-                "SELECT id,type,entity,status,attempts,created FROM outbox ORDER BY rowid DESC LIMIT 100",
-              )
-              .all(),
-            queueCounts: Object.fromEntries(
-              db
-                .prepare("SELECT status,COUNT(*) n FROM outbox GROUP BY status")
-                .all()
-                .map((row) => [row.status, row.n]),
-            ),
-            integrations: {
-              bitrix: !!(
-                process.env.BITRIX_WEBHOOK_URL &&
-                process.env.BITRIX_MAPPING_FILE
-              ),
+          return send(
+            res,
+            200,
+            operations(db, {
+              bitrix: mode === "production" && bitrixConfigured(),
               sso: mode === "production",
               database: "SQLite (пилот)",
-            },
-          });
+            }),
+          );
         }
         if (path === "/api/admin/report" && req.method === "GET") {
           if (u.role !== "admin") fail(403, "Нет права на выгрузку");
-          const format = url.searchParams.get("format") || "csv";
-          if (!["csv", "xlsx"].includes(format))
-            fail(400, "Выберите CSV или XLSX");
-          const from = url.searchParams.get("from") || "",
-            to = url.searchParams.get("to") || "",
-            category = url.searchParams.get("category") || "",
-            faculty = url.searchParams.get("faculty") || "";
-          for (const value of [from, to])
-            if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value))
-              fail(400, "Некорректный период");
-          if (from && to && from > to)
-            fail(400, "Начало периода позже окончания");
-          const rows = db
-            .prepare(
-              "SELECT l.*,SUM(l.available) OVER(PARTITION BY l.person,l.category ORDER BY l.rowid) availableAfter,SUM(l.reserved) OVER(PARTITION BY l.person,l.category ORDER BY l.rowid) reservedAfter,SUM(l.spent) OVER(PARTITION BY l.person,l.category ORDER BY l.rowid) spentAfter,p.name,p.faculty,p.grp,a.title,a.version,a.owner,a.status applicationStatus FROM ledger l JOIN people p ON p.id=l.person LEFT JOIN applications a ON a.id=l.application ORDER BY l.rowid",
-            )
-            .all()
-            .filter(
-              (l) =>
-                (!from || l.created.slice(0, 10) >= from) &&
-                (!to || l.created.slice(0, 10) <= to) &&
-                (!category || l.category === category) &&
-                (!faculty || l.faculty === faculty),
-            );
-          const headers = [
-            "Дата UTC",
-            "ID операции",
-            "personId",
-            "ФИО",
-            "Факультет",
-            "Группа",
-            "Направление",
-            "Операция",
-            "Доступно (изменение)",
-            "Резерв (изменение)",
-            "Использовано (изменение)",
-            "Доступно после",
-            "Резерв после",
-            "Использовано после",
-            "Заявка",
-            "Возможность",
-            "Версия",
-            "Подразделение",
-            "Статус заявки",
-            "Основание",
-            "Исполнитель",
-          ];
-          const data = rows.map((l) => [
-            l.created,
-            l.id,
-            l.person,
-            l.name,
-            l.faculty,
-            l.grp,
-            l.category,
-            l.type,
-            l.available,
-            l.reserved,
-            l.spent,
-            l.availableAfter,
-            l.reservedAfter,
-            l.spentAfter,
-            l.application,
-            l.title,
-            l.version,
-            l.owner,
-            l.applicationStatus,
-            l.reason,
-            l.actor,
-          ]);
-          audit(db, u, "report.export", "ledger", {
-            format,
-            from,
-            to,
-            category,
-            faculty,
-            rows: rows.length,
-          });
+          const { format, contentType, csv, workbook } = makeReport(
+            db,
+            u,
+            url,
+            writeXlsxFile,
+          );
           res.setHeader("Cache-Control", "no-store");
           res.setHeader(
             "Content-Disposition",
-            `attachment; filename="club-report.${format}"`,
+            'attachment; filename="club-report.' + format + '"',
           );
-          if (format === "csv") {
-            res.setHeader("Content-Type", "text/csv; charset=utf-8");
-            return res.end(
-              "\ufeff" +
-                [headers, ...data]
-                  .map((row) =>
-                    row
-                      .map((v) => '"' + safeCell(v).replaceAll('"', '""') + '"')
-                      .join(";"),
-                  )
-                  .join("\r\n"),
-            );
-          }
-          const sheet = [
-            headers.map((value) => ({
-              value,
-              type: String,
-              fontWeight: "bold",
-            })),
-            ...data.map((row) =>
-              row.map((v) => (typeof v === "number" ? v : safeCell(v))),
-            ),
-          ];
-          const lastColumn = String.fromCharCode(64 + headers.length);
-          const filter = {
-            files: {
-              transform: {
-                "xl/worksheets/sheet{id}.xml": {
-                  transform: (xml) =>
-                    xml.replace(
-                      "</sheetData>",
-                      '</sheetData><autoFilter ref="A1:' +
-                        lastColumn +
-                        sheet.length +
-                        '"/>',
-                    ),
-                },
-              },
-            },
-          };
-          const workbook = writeXlsxFile(
-            sheet,
-            {
-              sheet: "Операции",
-              stickyRowsCount: 1,
-              columns: headers.map(() => ({ width: 22 })),
-            },
-            { features: [filter] },
-          );
-          res.setHeader(
-            "Content-Type",
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-          );
-          return res.end(await workbook.toBuffer());
+          res.setHeader("Content-Type", contentType);
+          return res.end(csv ?? (await workbook.toBuffer()));
         }
         if (path.startsWith("/api/commands/") && req.method === "POST") {
+          if (managedDemo && demoStatus(db).empty)
+            fail(
+              409,
+              "Сначала восстановите учебные данные в разделе «Контроль»",
+            );
           const action = path.slice("/api/commands/".length);
           if (
             mode === "production" &&
