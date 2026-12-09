@@ -1,0 +1,15 @@
+{
+  "_note": "Пример имён для нового процесса. Замените поля по фактической схеме. sourceId должен оставаться постоянным для этого портала.",
+  "sourceId": "polytech-staging",
+  "entityTypeId": 0,
+  "fields": {
+    "state": "UF_CRM_XX_DELIVERY_STATUS",
+    "applicationId": "UF_CRM_XX_APPLICATION_ID",
+    "action": "UF_CRM_XX_ACTION",
+    "slot": "UF_CRM_XX_START_TIME",
+    "reason": "UF_CRM_XX_REASON",
+    "outcome": "UF_CRM_XX_OUTCOME",
+    "nextStep": "UF_CRM_XX_NEXT_STEP",
+    "receipt": "UF_CRM_XX_RECEIPT"
+  }
+}

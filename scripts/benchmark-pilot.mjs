@@ -1,0 +1,7 @@
+import {performance} from 'node:perf_hooks';
+import {openStore,seed,snapshot,CATEGORIES,POLICY} from '../server/store.mjs';
+import {writeFileSync} from 'node:fs';
+const db=openStore();seed(db);const admin={id:'admin-1',role:'admin',scope:[]};
+db.exec('BEGIN');const insert=db.prepare('INSERT INTO people VALUES(?,?,?,?,?,?,?,?,?,?,?,?)');const ledger=db.prepare('INSERT INTO ledger VALUES(?,?,?,?,?,?,?,?,?,?,?)');
+for(let i=8;i<700;i++){const pid='bench-'+i;insert.run(pid,'Синтетический участник '+i,'Информационные технологии','261-TEST',90,90,0,0,1,'ACTIVE','mentor-1',POLICY);for(const [k,c] of Object.entries(CATEGORIES))ledger.run(crypto.randomUUID(),pid,k,'INITIAL',c.limit,0,0,null,'Синтетическая нагрузка','system',new Date().toISOString());}db.exec('COMMIT');
+const samples=[];let result;for(let i=0;i<12;i++){const t=performance.now();result=snapshot(db,admin);samples.push(performance.now()-t);}samples.sort((a,b)=>a-b);const report={created:new Date().toISOString(),scenario:'700 synthetic people, one in-memory process, 12 sequential admin snapshots; not a production load test',node:process.version,people:result.people.length,ledger:result.ledger.length,jsonBytes:Buffer.byteLength(JSON.stringify(result)),latencyMs:{min:Math.round(samples[0]),median:Math.round(samples[6]),max:Math.round(samples[11])}};writeFileSync('qa/700-participants.json',JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify(report));db.close();

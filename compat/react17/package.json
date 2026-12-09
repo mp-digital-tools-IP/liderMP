@@ -1,0 +1,9 @@
+{
+  "name": "club-react17-acceptance-host",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "react": "17.0.2",
+    "react-dom": "17.0.2"
+  }
+}

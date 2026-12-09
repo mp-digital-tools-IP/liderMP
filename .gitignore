@@ -1,0 +1,33 @@
+# Локальные данные и секреты
+node_modules/
+.pnpm-store/
+qa/ci/
+qa/evidence/discovery/
+dist/
+data/
+.env
+.env.*
+!.env.example
+*secret*
+*credentials*
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.log
+qa/screenshots/
+public/assets/*.png
+public/assets/
+/package-lock.json
+/scripts/*
+!/scripts/backup.mjs
+!/scripts/benchmark-pilot.mjs
+!/scripts/benchmark-http.mjs
+!/scripts/check-portable.mjs
+!/scripts/build-report.py
+!/scripts/openapi.mjs
+!/scripts/prepare-sites-build.mjs
+!/scripts/qa-images.py
+/qa/report-render/
+/qa/handoff-path.txt
+/qa/dependency-audit.json
+/Запустить портал.cmd

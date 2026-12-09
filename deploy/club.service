@@ -1,0 +1,19 @@
+[Unit]
+Description=Polytech Club API
+After=network.target
+[Service]
+Type=simple
+User=club
+Group=club
+WorkingDirectory=/opt/polytech-club
+EnvironmentFile=/etc/polytech-club/club.env
+ExecStart=/usr/bin/node server/index.mjs
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/polytech-club
+[Install]
+WantedBy=multi-user.target

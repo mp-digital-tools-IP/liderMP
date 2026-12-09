@@ -1,0 +1,8 @@
+{
+  "identity-subject-placeholder": {
+    "personId": "master-person-id-placeholder",
+    "name": "Тестовый сотрудник",
+    "role": "operator",
+    "scope": ["career"]
+  }
+}

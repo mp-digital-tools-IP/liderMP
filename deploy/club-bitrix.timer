@@ -1,0 +1,8 @@
+[Unit]
+Description=Run the Club CRM worker after the previous run finishes
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+Unit=club-bitrix.service
+[Install]
+WantedBy=timers.target

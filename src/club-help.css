@@ -1,0 +1,145 @@
+.club-help {
+  max-width: 62rem;
+  color: var(--text);
+}
+.club-help h2 {
+  margin: 0 0 1.15rem;
+}
+.club-help h3 {
+  margin: 0 0 0.45rem;
+}
+.club-help-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+}
+.club-help-search label {
+  display: grid;
+  gap: 0.35rem;
+  width: min(100%, 30rem);
+  font-weight: 600;
+}
+.club-help-search input {
+  width: 100%;
+}
+.club-help-search button,
+.club-help-actions button {
+  min-height: 44px;
+}
+.club-help-count {
+  margin: 0.55rem 0 0;
+  color: var(--muted);
+}
+.club-help-count:empty {
+  margin: 0;
+}
+.club-help-group {
+  margin: 1.65rem 0;
+}
+.club-help-entry {
+  border-top: 1px solid var(--border);
+}
+.club-help-entry:last-child {
+  border-bottom: 1px solid var(--border);
+}
+.club-help-entry summary {
+  padding: 0.8rem 0.35rem;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.club-help-entry summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.club-help-entry summary::marker {
+  color: var(--muted);
+}
+.club-help-body {
+  max-width: 78ch;
+  padding: 0 0.35rem 1.1rem 1.4rem;
+  overflow-wrap: anywhere;
+}
+.club-help-body p {
+  margin: 0.2rem 0 0.65rem;
+  color: var(--text);
+}
+.club-help-steps {
+  padding-left: 1.5rem;
+  margin: 0.8rem 0;
+}
+.club-help-steps li {
+  padding-left: 0.2rem;
+  margin: 0 0 0.6rem;
+}
+.club-help-steps li::marker {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.club-help-example {
+  padding: 0.1rem 0 0.1rem 0.85rem;
+  margin: 0.75rem 0;
+  border-left: 3px solid var(--border);
+}
+.club-help-example p {
+  margin-bottom: 0.15rem;
+}
+.club-help-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding-top: 0.35rem;
+}
+.club-help-source {
+  display: inline-block;
+  padding: 0.65rem 0;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.club-help-practice {
+  margin-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+.club-help-practice form {
+  margin: 0.5rem 0;
+}
+.club-help-practice fieldset {
+  margin: 0.5rem 0;
+  padding: 0;
+  border: 0;
+}
+.club-help-practice legend {
+  font-weight: 600;
+  margin-bottom: 0.35rem;
+  padding: 0;
+}
+.club-help-practice label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.5rem 0;
+  min-height: 44px;
+  cursor: pointer;
+}
+.club-help-practice input[type="radio"] {
+  flex: 0 0 1.15rem;
+  width: 1.15rem;
+  height: 1.15rem;
+  min-height: 0;
+  margin: 0.22em 0 0;
+  padding: 0;
+  accent-color: var(--primary);
+}
+.club-help-practice p[role="status"]:empty {
+  margin: 0;
+}
+@media (max-width: 520px) {
+  .club-help-body {
+    padding-left: 0.35rem;
+  }
+  .club-help-entry summary {
+    padding-left: 0.1rem;
+  }
+}

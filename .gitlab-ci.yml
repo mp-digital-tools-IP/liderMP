@@ -1,0 +1,62 @@
+stages:
+  - test
+  - build
+  - acceptance
+
+default:
+  image: node:24-bookworm
+  before_script:
+    - npm install --global pnpm@11.25.0
+    - pnpm install --frozen-lockfile --store-dir .pnpm-store
+  cache:
+    key:
+      files:
+        - pnpm-lock.yaml
+    paths:
+      - .pnpm-store/
+
+domain-and-api:
+  stage: test
+  script:
+    - mkdir -p qa/ci
+    - node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./e2e/gitlab-junit.mjs --test-reporter-destination=qa/ci/unit.xml tests/*.test.mjs
+    - pnpm audit --audit-level=high
+  artifacts:
+    when: always
+    reports:
+      junit: qa/ci/unit.xml
+
+build:
+  stage: build
+  script:
+    - pnpm build
+    - pnpm build:module
+    - pnpm build:compat
+    - pnpm build:demo
+    - node scripts/check-portable.mjs
+  artifacts:
+    expire_in: 14 days
+    paths:
+      - dist/client/
+      - dist/module/
+      - dist/compat17/
+      - dist/demo/
+
+browser-acceptance:
+  stage: acceptance
+  needs:
+    - job: build
+      artifacts: true
+  variables:
+    CLUB_E2E_EVIDENCE: qa/ci/browser
+  script:
+    - pnpm exec playwright install --with-deps chromium
+    - mkdir -p qa/ci
+    - node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./e2e/gitlab-junit.mjs --test-reporter-destination=qa/ci/browser.xml e2e/*.test.mjs
+  artifacts:
+    when: always
+    expire_in: 14 days
+    reports:
+      junit: qa/ci/browser.xml
+    paths:
+      - qa/ci/browser/
